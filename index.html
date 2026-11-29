@@ -1018,8 +1018,34 @@ function getCompletedCount() {
   return S.fixtures.filter(f => f.result !== 'TBD').length;
 }
 
+// ── Time zones ──
+// Fixture times are entered and stored as UK time ("2026-12-10T17:45", no zone).
+// A bare string like that is read by the browser in the PHONE's time zone, so a
+// phone in Athens would think every kick-off was two hours earlier. Always read
+// them as Europe/London instead, wherever the phone is.
+function londonOffsetMins(date) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).formatToParts(date);
+  const g = t => parseInt(parts.find(p => p.type === t).value, 10);
+  return Math.round((Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute')) - date.getTime()) / 60000);
+}
+function parseUKTime(dt) {
+  if (!dt) return null;
+  if (dt instanceof Date) return dt;
+  // Already carries a zone (e.g. pick timestamps "…Z") — use as-is
+  if (/[zZ]$|[+-]\d\d:?\d\d$/.test(dt)) return new Date(dt);
+  const m = String(dt).match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
+  if (!m) return new Date(dt);
+  const wall = Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0));
+  let ts = wall - londonOffsetMins(new Date(wall)) * 60000;
+  ts = wall - londonOffsetMins(new Date(ts)) * 60000;   // settle clock-change edge
+  return new Date(ts);
+}
+
 function getKickoff(fix) {
-  return fix ? new Date(fix.datetime) : null;
+  return fix ? parseUKTime(fix.datetime) : null;
 }
 
 // Timing constants (minutes before kick-off)
@@ -1164,17 +1190,18 @@ function takenPicks(fixId) {
 // ══════════════════════════════════════════
 //  FORMAT HELPERS
 // ══════════════════════════════════════════
+// All dates and times are SHOWN in UK time too, so everyone sees the same KO
 function fmtDate(dt) {
   if (!dt) return '—';
-  return new Date(dt).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
+  return parseUKTime(dt).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'Europe/London'});
 }
 function fmtShort(dt) {
   if (!dt) return '—';
-  return new Date(dt).toLocaleDateString('en-GB',{day:'numeric',month:'short'});
+  return parseUKTime(dt).toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'Europe/London'});
 }
 function fmtTime(dt) {
   if (!dt) return '';
-  return new Date(dt).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+  return parseUKTime(dt).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'});
 }
 function fmtCountdown(ms) {
   if (ms <= 0) return '00:00';
@@ -2037,7 +2064,7 @@ async function confirmResult() {
   if (chosenScorer && winners.length && goalTime) {
     const goalMins = parseGoalTime(goalTime);
     if (goalMins !== null) {
-      const goalMs = new Date(fix.datetime).getTime() + goalMins * 60 * 1000;
+      const goalMs = parseUKTime(fix.datetime).getTime() + goalMins * 60 * 1000;
       winners = winners.filter(w => {
         const t = fp[w + '_time'];
         if (t && new Date(t) > new Date(goalMs)) {
@@ -3824,7 +3851,7 @@ function getSeasonLabel() {
   // 2. Otherwise derive from the earliest fixture we know about
   if (S.fixtures && S.fixtures.length) {
     const earliest = [...S.fixtures].sort((a,b) => a.datetime.localeCompare(b.datetime))[0];
-    if (earliest && earliest.datetime) return seasonFromDate(new Date(earliest.datetime));
+    if (earliest && earliest.datetime) return seasonFromDate(parseUKTime(earliest.datetime));
   }
   // 3. Fall back to today
   return seasonFromDate(new Date());
