@@ -3307,7 +3307,10 @@ function remoteSignature(data) {
     (data.fixtures || []).map(f => [f.id, f.result, f.datetime, f.winner || '', f.scorer || '']),
     (data.players  || []).slice().sort(),
     data.picksOpen,
-    data.picksOverrideFix || null
+    data.picksOverrideFix || null,
+    // so a corrected or auto-posted lineup reaches every phone, not just a picks-open change
+    data.starters || [],
+    data.subs || []
   ]);
 }
 let _lastRemoteSig = null;
